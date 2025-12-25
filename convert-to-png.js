@@ -26,7 +26,41 @@ function findFiles(dir, extensions) {
   return results;
 }
 
-function main() {
+function convertSvgToPng(svgPath, deleteOriginal = false) {
+  const scriptDir = __dirname;
+  const fullPath = path.isAbsolute(svgPath) ? svgPath : path.join(scriptDir, svgPath);
+
+  if (!fs.existsSync(fullPath)) {
+    console.error(`✗ File not found: ${svgPath}`);
+    return false;
+  }
+
+  const ext = path.extname(fullPath).toLowerCase();
+  if (ext !== ".svg") {
+    console.error(`✗ Not an SVG file: ${svgPath}`);
+    return false;
+  }
+
+  const dir = path.dirname(fullPath);
+  const basename = path.basename(fullPath, ext);
+  const outputPath = path.join(dir, `${basename}.png`);
+
+  try {
+    execSync(`sips -s format png "${fullPath}" --out "${outputPath}"`, { stdio: "pipe" });
+    if (deleteOriginal) {
+      fs.unlinkSync(fullPath);
+      console.log(`✓ ${svgPath} → ${basename}.png (original deleted)`);
+    } else {
+      console.log(`✓ ${svgPath} → ${basename}.png`);
+    }
+    return true;
+  } catch (error) {
+    console.error(`✗ ${svgPath} - Failed to convert`);
+    return false;
+  }
+}
+
+function scanAndConvert() {
   const scriptDir = __dirname;
   console.log(`Scanning: ${scriptDir}\n`);
 
@@ -59,6 +93,19 @@ function main() {
   }
 
   console.log(`\nDone! Converted: ${converted}, Failed: ${failed}`);
+}
+
+function main() {
+  const args = process.argv.slice(2);
+
+  if (args.length > 0) {
+    const svgPath = args[0];
+    const deleteOriginal = args.includes("--delete") || args.includes("-d");
+    console.log(`Converting SVG to PNG: ${svgPath}\n`);
+    convertSvgToPng(svgPath, deleteOriginal);
+  } else {
+    scanAndConvert();
+  }
 }
 
 main();
