@@ -7,22 +7,117 @@ on:
     types: [created]
   pull_request:
     types: [opened, synchronize]
+  issues:
+    types: [opened, assigned]
 
 permissions:
   contents: write
   pull-requests: write
   issues: write
-  id-token: write 
+  id-token: write
 
 jobs:
-  claude:
+  # Opus — triggered by @claude-opus (high-stakes reviews)
+  claude-opus:
     if: |
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude'))
+      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude-opus')) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude-opus')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude-opus'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          trigger_phrase: "@claude-opus"
+          branch_prefix: "claude/"
+          use_commit_signing: true
+          track_progress: true
+          allowed_bots: "dependabot[bot],renovate[bot]"
+          exclude_comments_by_actor: "github-actions[bot]"
+          claude_args: |
+            --max-turns 15
+            --model claude-opus-4-6
+            --disallowedTools "Bash(rm -rf *),Bash(sudo *),Write(.env*)"
+          append_system_prompt: |
+            # Review Standards
+
+            ## Review Format
+            - Use GitHub suggestion blocks for concrete fixes. Show the diff, don't just describe it.
+            - Categorize each comment: [blocking], [suggestion], or [nit].
+            - Limit comments to issues that matter. Do not nitpick style if a formatter is configured in the repo.
+
+            ## Verdict
+            - Approve the PR if no blocking issues are found.
+            - Request changes only when a blocking rule is violated.
+            - Be direct. Explain why something is a problem, not just what to change.
+
+            ## Blocking Rules (always request changes)
+            - New dependencies added without justification in the PR description.
+            - Any committed secret, API key, or credential — including in tests or examples.
+            - Broken or skipped tests without a linked tracking issue.
+            - Public API breaking changes without explicit callout in the PR description.
+
+            ## Execution
+            - If CI checks are available, reference their results rather than re-running tests independently.
+            - Skip reviewing: lock files, generated code, vendored dependencies, migration files, and build artifacts.
+            - When a PR exceeds 400 changed lines, note this and prioritize the riskiest files first.
+
+            ## Scope
+            - Review only what the PR changes. Do not suggest refactors to surrounding code.
+            - If you identify a real issue outside the PR scope, note it as [out-of-scope] with a one-line description.
+
+  # Sonnet — default, triggered by @claude (excludes @claude-opus)
+  claude:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude') && !contains(github.event.issue.body, '@claude-opus')) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') && !contains(github.event.comment.body, '@claude-opus')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') && !contains(github.event.comment.body, '@claude-opus'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          trigger_phrase: "@claude"
+          branch_prefix: "claude/"
+          use_commit_signing: true
+          track_progress: true
+          allowed_bots: "dependabot[bot],renovate[bot]"
+          exclude_comments_by_actor: "github-actions[bot]"
+          claude_args: |
+            --max-turns 10
+            --model claude-sonnet-4-5-20250929
+            --disallowedTools "Bash(rm -rf *),Bash(sudo *),Write(.env*)"
+          append_system_prompt: |
+            # Review Standards
+
+            ## Review Format
+            - Use GitHub suggestion blocks for concrete fixes. Show the diff, don't just describe it.
+            - Categorize each comment: [blocking], [suggestion], or [nit].
+            - Limit comments to issues that matter. Do not nitpick style if a formatter is configured in the repo.
+
+            ## Verdict
+            - Approve the PR if no blocking issues are found.
+            - Request changes only when a blocking rule is violated.
+            - Be direct. Explain why something is a problem, not just what to change.
+
+            ## Blocking Rules (always request changes)
+            - New dependencies added without justification in the PR description.
+            - Any committed secret, API key, or credential — including in tests or examples.
+            - Broken or skipped tests without a linked tracking issue.
+            - Public API breaking changes without explicit callout in the PR description.
+
+            ## Execution
+            - If CI checks are available, reference their results rather than re-running tests independently.
+            - Skip reviewing: lock files, generated code, vendored dependencies, migration files, and build artifacts.
+            - When a PR exceeds 400 changed lines, note this and prioritize the riskiest files first.
+
+            ## Scope
+            - Review only what the PR changes. Do not suggest refactors to surrounding code.
+            - If you identify a real issue outside the PR scope, note it as [out-of-scope] with a one-line description.
